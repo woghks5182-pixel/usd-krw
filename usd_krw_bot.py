@@ -11,7 +11,7 @@ def get_ticker_stats(symbol: str):
     hist = ticker.history(period="1y")
     if hist.empty:
         raise ValueError(f"{symbol} 데이터를 불러오지 못했습니다.")
-    
+
     current = float(hist["Close"].iloc[-1])
     high_52w = float(hist["High"].max())
     low_52w = float(hist["Low"].min())
@@ -23,9 +23,17 @@ def main():
     krw_cur, krw_high, krw_low, krw_mid, krw_series = get_ticker_stats("KRW=X")
     dxy_cur, dxy_high, dxy_low, dxy_mid, dxy_series = get_ticker_stats("DX-Y.NYB")
 
-    # 2. 52주 평균 달러 갭 비율 계산 (날짜 기준 병합)
-    df = pd.DataFrame({"krw": krw_series, "dxy": dxy_series}).dropna()
-    avg_gap_ratio = ((df["dxy"] / df["krw"]) * 100).mean()
+    # 2. 52주 평균 달러 갭 비율 계산 (타임존 제거 후 순수 날짜 기준 병합)
+    krw_s = krw_series.copy()
+    dxy_s = dxy_series.copy()
+    krw_s.index = krw_s.index.tz_localize(None).normalize()
+    dxy_s.index = dxy_s.index.tz_localize(None).normalize()
+
+    df = pd.DataFrame({"krw": krw_s, "dxy": dxy_s}).dropna()
+    if df.empty:
+        raise ValueError("원/달러와 DXY의 공통 날짜 데이터가 없습니다.")
+
+    avg_gap_ratio = float(((df["dxy"] / df["krw"]) * 100).mean())
 
     # 3. 4대 핵심 지표 계산
     cur_gap_ratio = (dxy_cur / krw_cur) * 100
@@ -58,8 +66,8 @@ def main():
 ━━━━━━━━━━━━━━━━━━━━
 1️⃣ *달러 갭 비율:* `{cur_gap_ratio:.4f}` (평균 `{avg_gap_ratio:.4f}`) → {"🟢 매수" if sig_gap else "🔴 주의"}
 2️⃣ *적정 환율:* `{fair_rate:,.2f}원` (괴리 `{krw_cur - fair_rate:+,.2f}원`) → {"🟢 매수" if sig_fair else "🔴 주의"}
-3️⃣-1 *원/달러 중간값:* `{krw_mid:,.2f}원` → {"🟢 매수" if sig_krw_mid else "🔴 주의"}
-3️⃣-2 *DXY 중간값:* `{dxy_mid:,.2f}` → {"🟢 매수" if sig_dxy_mid else "🔴 주의"}
+3️⃣ *원/달러 중간값:* `{krw_mid:,.2f}원` → {"🟢 매수" if sig_krw_mid else "🔴 주의"}
+3️⃣ *DXY 중간값:* `{dxy_mid:,.2f}` → {"🟢 매수" if sig_dxy_mid else "🔴 주의"}
 4️⃣ *52주 백분위:* `{krw_percentile:.2f}%` (기준 30% 이하) → {"🟢 매수" if sig_pct else "🟠 보통/고점"}
 """
 
