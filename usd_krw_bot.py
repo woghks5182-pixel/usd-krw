@@ -54,7 +54,7 @@ def main():
 • *현재 환율:* `{krw_cur:,.2f}원` (52주 범위: {krw_low:,.2f} ~ {krw_high:,.2f})
 • *현재 DXY:* `{dxy_cur:,.2f}` (52주 범위: {dxy_low:,.2f} ~ {dxy_high:,.2f})
 
-*3. 종합 판정 결과:* *{verdict}*
+*종합 판정 결과:* *{verdict}*
 ━━━━━━━━━━━━━━━━━━━━
 1️⃣ *달러 갭 비율:* `{cur_gap_ratio:.4f}` (평균 `{avg_gap_ratio:.4f}`) → {"🟢 매수" if sig_gap else "🔴 주의"}
 2️⃣ *적정 환율:* `{fair_rate:,.2f}원` (괴리 `{krw_cur - fair_rate:+,.2f}원`) → {"🟢 매수" if sig_fair else "🔴 주의"}
