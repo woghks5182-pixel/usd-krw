@@ -2,8 +2,8 @@ name: Daily USD/KRW Slack Alert
 
 on:
   schedule:
-    # 매일 한국시간(KST) 오전 8시 30분 실행 (UTC 23:30)
-    - cron: '30 23 * * *'
+    # 매일 한국시간(KST) 오전 7시 00분 실행 (UTC 22:00)
+    - cron: '0 22 * * *'
   workflow_dispatch: # 수동 테스트 실행 버튼 활성화
 
 jobs:
