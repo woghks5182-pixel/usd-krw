@@ -1,0 +1,27 @@
+name: Daily USD/KRW Slack Alert
+
+on:
+  schedule:
+    # 매일 한국시간(KST) 오전 8시 30분 실행 (UTC 23:30)
+    - cron: '30 23 * * *'
+  workflow_dispatch: # 수동 테스트 실행 버튼 활성화
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install yfinance pandas
+
+      - name: Run USD/KRW bot
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python usd_krw_bot.py
