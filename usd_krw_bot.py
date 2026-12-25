@@ -9,8 +9,12 @@ from matplotlib import font_manager
 
 SLACK_BOT_TOKEN = os.environ["SLACK_BOT_TOKEN"]
 SLACK_CHANNEL_ID = os.environ["SLACK_CHANNEL_ID"]
+EVENT_NAME = os.environ.get("EVENT_NAME", "schedule")
 
-# 한글 폰트 설정 (GitHub Actions 우분투 환경 NanumGothic 자동 탐색)
+STATE_FILE = "last_rate.txt"
+STEP_KRW = 10.0  # ±10원 변동 시 알림
+
+# 한글 폰트 설정
 font_path = None
 for f in font_manager.findSystemFonts():
     if "NanumGothic" in f:
@@ -20,6 +24,21 @@ if font_path:
     font_prop = font_manager.FontProperties(fname=font_path)
     plt.rcParams["font.family"] = font_prop.get_name()
 plt.rcParams["axes.unicode_minus"] = False
+
+
+def load_last_rate():
+    if not os.path.exists(STATE_FILE):
+        return None
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            return float(f.read().strip())
+    except Exception:
+        return None
+
+
+def save_last_rate(rate: float):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        f.write(f"{rate:.2f}")
 
 
 def get_ticker_stats(symbol: str):
@@ -83,11 +102,9 @@ def draw_table(ax, title, col_labels, rows, col_widths, highlight_col=None):
         cell.set_edgecolor("#CBD5E1")
         cell.set_linewidth(0.8)
         if r == 0:
-            # 헤더 스타일
             cell.set_facecolor("#1E3A8A")
             cell.set_text_props(color="white", fontweight="bold")
         else:
-            # 짝수/홀수 행 줄무늬
             cell.set_facecolor("#F8FAFC" if r % 2 == 1 else "#FFFFFF")
             if highlight_col is not None and c == highlight_col:
                 val = cell.get_text().get_text()
@@ -99,48 +116,24 @@ def draw_table(ax, title, col_labels, rows, col_widths, highlight_col=None):
                     cell.set_text_props(color="#991B1B", fontweight="bold")
 
 
-def create_report_image(filename, today_str, t1_rows, t52_rows, t2_rows, verdict, main_flow, sub_note, verdict_bg, verdict_fg):
+def create_report_image(filename, today_str, header_tag, t1_rows, t52_rows, t2_rows, verdict, main_flow, sub_note, verdict_bg, verdict_fg):
     fig = plt.figure(figsize=(8.2, 8.8), dpi=180, facecolor="white")
 
-    # 최상단 타이틀
     fig.text(
         0.5, 0.955,
-        f"[ {today_str} 기준 원/달러(USD/KRW) 매수·매도 판정 리포트 ]",
-        ha="center", va="center", fontsize=14, fontweight="bold", color="#0F172A"
+        f"[ {today_str} {header_tag} ]",
+        ha="center", va="center", fontsize=13.5, fontweight="bold", color="#0F172A"
     )
 
-    # 표 1: 주요 환율 현황
     ax1 = fig.add_axes([0.05, 0.69, 0.90, 0.21])
-    draw_table(
-        ax1,
-        "1. 주요 환율 현황",
-        ["항목", "현재가", "전일 대비 등락률"],
-        t1_rows,
-        [0.34, 0.34, 0.32],
-    )
+    draw_table(ax1, "1. 주요 환율 현황", ["항목", "현재가", "전일 대비 등락률"], t1_rows, [0.34, 0.34, 0.32])
 
-    # 표 2: 52주 범위
     ax2 = fig.add_axes([0.05, 0.50, 0.90, 0.14])
-    draw_table(
-        ax2,
-        "2. 52주 범위 (최저 / 중간 / 최고)",
-        ["항목", "52주 최저", "52주 중간", "52주 최고"],
-        t52_rows,
-        [0.25, 0.25, 0.25, 0.25],
-    )
+    draw_table(ax2, "2. 52주 범위 (최저 / 중간 / 최고)", ["항목", "52주 최저", "52주 중간", "52주 최고"], t52_rows, [0.25, 0.25, 0.25, 0.25])
 
-    # 표 3: 4대 지표 판정
     ax3 = fig.add_axes([0.05, 0.22, 0.90, 0.23])
-    draw_table(
-        ax3,
-        "3. 4대 핵심 지표 판정",
-        ["지표", "현재 / 계산값", "기준값", "판정"],
-        t2_rows,
-        [0.28, 0.27, 0.25, 0.20],
-        highlight_col=3,
-    )
+    draw_table(ax3, "3. 4대 핵심 지표 판정", ["지표", "현재 / 계산값", "기준값", "판정"], t2_rows, [0.28, 0.27, 0.25, 0.20], highlight_col=3)
 
-    # 종합 판정 결과 박스
     fig.text(
         0.5, 0.145,
         f"종합 판정 결과 :  {verdict}",
@@ -148,7 +141,6 @@ def create_report_image(filename, today_str, t1_rows, t52_rows, t2_rows, verdict
         bbox=dict(boxstyle="round,pad=0.65", facecolor=verdict_bg, edgecolor=verdict_fg, linewidth=1.2),
     )
 
-    # 오늘의 흐름 진단 박스
     flow_text = f"오늘의 흐름 (강·약세 진단)\n• 주도 요인 : {main_flow}\n• 교차 검증 : {sub_note}"
     fig.text(
         0.06, 0.055,
@@ -165,7 +157,6 @@ def upload_to_slack(image_path: str, title: str, initial_comment: str):
     headers = {"Authorization": f"Bearer {SLACK_BOT_TOKEN}"}
     file_size = os.path.getsize(image_path)
 
-    # 1단계: 업로드 URL 요청
     r1 = requests.get(
         "https://slack.com/api/files.getUploadURLExternal",
         headers=headers,
@@ -174,21 +165,16 @@ def upload_to_slack(image_path: str, title: str, initial_comment: str):
     if not r1.get("ok"):
         raise RuntimeError(f"getUploadURLExternal 실패: {r1}")
 
-    upload_url = r1["upload_url"]
-    file_id = r1["file_id"]
-
-    # 2단계: 이미지 바이너리 업로드
     with open(image_path, "rb") as f:
-        r2 = requests.post(upload_url, files={"file": f})
+        r2 = requests.post(r1["upload_url"], files={"file": f})
     if r2.status_code != 200:
         raise RuntimeError(f"파일 업로드 실패: {r2.status_code} {r2.text}")
 
-    # 3단계: 채널에 업로드 완료 및 게시
     r3 = requests.post(
         "https://slack.com/api/files.completeUploadExternal",
         headers=headers,
         json={
-            "files": [{"id": file_id, "title": title}],
+            "files": [{"id": r1["file_id"], "title": title}],
             "channel_id": SLACK_CHANNEL_ID,
             "initial_comment": initial_comment,
         },
@@ -200,22 +186,47 @@ def upload_to_slack(image_path: str, title: str, initial_comment: str):
 
 def main():
     kst = timezone(timedelta(hours=9))
-    today_str = datetime.now(kst).strftime("%y.%m.%d")
+    now_kst = datetime.now(kst)
+    today_str = now_kst.strftime("%y.%m.%d %H:%M")
 
-    # 1. 시장 데이터 수집
+    # 1. 현재 환율 먼저 확인
     krw_cur, krw_chg, krw_high, krw_low, krw_mid = get_ticker_stats("KRW=X")
+    last_rate = load_last_rate()
+
+    # 2. 알림 발송 여부 판단
+    is_manual = (EVENT_NAME == "workflow_dispatch")
+    is_morning_report = (now_kst.hour == 7 and now_kst.minute < 15)
+
+    diff = None if last_rate is None else (krw_cur - last_rate)
+    is_price_alert = (diff is not None and abs(diff) >= STEP_KRW)
+
+    if not (is_manual or is_morning_report or is_price_alert or last_rate is None):
+        print(f"변동폭 미달로 스킵합니다. 현재: {krw_cur:,.2f}원 / 기준: {last_rate:,.2f}원 (차이: {diff:+.2f}원)")
+        return
+
+    # 알림 사유 문구 설정
+    if is_price_alert:
+        direction = "▲ 상승 (매도 타이밍 점검)" if diff > 0 else "▼ 하락 (추가 매수 점검)"
+        header_tag = f"±10원 변동 알림 ({diff:+.2f}원)"
+        comment = f"*🚨 [±10원 환율 변동 알림]* `{last_rate:,.2f}원` → *`{krw_cur:,.2f}원`* (*{diff:+.2f}원*) {direction}"
+    elif is_morning_report:
+        header_tag = "아침 정기 리포트"
+        comment = f"*[{now_kst.strftime('%y.%m.%d')}] 아침 정기 원/달러 리포트* (현재 `{krw_cur:,.2f}원`)"
+    else:
+        header_tag = "수동 실행 / 초기 기준 설정"
+        comment = f"*[{now_kst.strftime('%y.%m.%d')}] 원/달러 리포트* (기준가 `{krw_cur:,.2f}원` 설정 완료)"
+
+    # 3. 나머지 시장 데이터 수집 및 계산
     dxy_cur, dxy_chg, dxy_high, dxy_low, dxy_mid = get_ticker_stats("DX-Y.NYB")
     jpy_cur, jpy_chg, _, _, _ = get_ticker_stats("JPYKRW=X")
     eur_cur, eur_chg, _, _, _ = get_ticker_stats("EURKRW=X")
     jpy_100 = jpy_cur * 100
 
-    # 2. 지표 계산
     avg_gap_ratio = (dxy_mid / krw_mid) * 100
     cur_gap_ratio = (dxy_cur / krw_cur) * 100
     fair_rate = (dxy_cur / avg_gap_ratio) * 100
     krw_percentile = ((krw_cur - krw_low) / (krw_high - krw_low)) * 100
 
-    # 3. 판정 로직
     sig_gap = cur_gap_ratio > avg_gap_ratio
     sig_fair = krw_cur < fair_rate
     sig_krw_mid = krw_cur < krw_mid
@@ -238,7 +249,6 @@ def main():
 
     main_flow, sub_note = diagnose_flow(krw_chg, dxy_chg, jpy_chg, eur_chg)
 
-    # 4. 표 데이터 구성
     t1_rows = [
         ["USD/KRW (원/달러)", f"{krw_cur:,.2f}원", f"{krw_chg:+.2f}%"],
         ["DXY (달러 인덱스)", f"{dxy_cur:,.2f}", f"{dxy_chg:+.2f}%"],
@@ -257,17 +267,20 @@ def main():
         ["52주 백분위", f"{krw_percentile:.1f}%", "30.0% 이하", "매수" if sig_pct else "주의"],
     ]
 
-    # 5. 이미지 생성 및 Slack 업로드
+    # 4. 이미지 생성 및 업로드
     img_path = "report.png"
     create_report_image(
-        img_path, today_str, t1_rows, t52_rows, t2_rows,
+        img_path, today_str, header_tag, t1_rows, t52_rows, t2_rows,
         verdict, main_flow, sub_note, verdict_bg, verdict_fg
     )
     upload_to_slack(
         img_path,
-        title=f"{today_str} USD/KRW 매수·매도 리포트",
-        initial_comment=f"*[{today_str}] 원/달러 리포트:* {verdict} (현재 {krw_cur:,.2f}원)",
+        title=f"{today_str} USD/KRW 리포트",
+        initial_comment=f"{comment}\n• 종합 판정: *{verdict}*",
     )
+
+    # 5. 기준 환율 파일 업데이트
+    save_last_rate(krw_cur)
 
 
 if __name__ == "__main__":
